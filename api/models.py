@@ -27,6 +27,8 @@ class CustomerOrder(models.Model):
     idempotency_key = models.CharField(max_length=128)
     assigned_rider = models.ForeignKey(Rider, null=True, blank=True, on_delete=models.SET_NULL)
     payment_succeeded = models.BooleanField(default=False)
+    drop_lat = models.FloatField(null=True, blank=True)
+    drop_lng = models.FloatField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
@@ -44,7 +46,7 @@ class RiderLocation(models.Model):
     lng = models.FloatField()
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
-        indexes = [models.Index(fields=["updated_at"])]
+        indexes = [models.Index(fields=["updated_at"]), models.Index(fields=["lat","lng"])]
 
 class DispatchOffer(models.Model):
     PENDING, ACCEPTED, EXPIRED, REJECTED = "PENDING","ACCEPTED","EXPIRED","REJECTED"

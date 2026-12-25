@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "rest_framework", "rest_framework_simplejwt", "drf_spectacular", "api",
 ]
 MIDDLEWARE = [
+    "api.errors.ErrorFormatMiddleware",
     "django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware",
@@ -48,3 +49,8 @@ EVAL_ENABLED = os.getenv("EVAL_ENABLED","false").lower() == "true"
 PAYMENT_WEBHOOK_SECRET = os.getenv("PAYMENT_WEBHOOK_SECRET","whsec_aiopen_r2_test")
 # Local development without Redis: run tasks inside the request.
 CELERY_TASK_ALWAYS_EAGER = os.getenv("CELERY_EAGER","false").lower() == "true"
+
+from datetime import timedelta
+SIMPLE_JWT = {"ACCESS_TOKEN_LIFETIME": timedelta(hours=12)}
+# Set REDIS_URL in production so tracking events cross processes.
+EVENTS_REDIS_URL = None if CELERY_TASK_ALWAYS_EAGER else os.getenv("REDIS_URL")

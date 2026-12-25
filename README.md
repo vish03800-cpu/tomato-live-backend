@@ -1,76 +1,67 @@
-# Tomato Live — Order Dispatch & Tracking Backend
+# Tomato Live: order dispatch and live tracking backend
 
-A Django REST Framework backend prototype for order lifecycle, payment webhooks,
-rider location ingestion, asynchronous dispatch, SSE tracking, and grounded support.
+Django REST Framework, PostgreSQL, Redis, Celery (worker + beat), JWT, Server-Sent Events.
+API docs: `/docs/`. Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Stack
-- Python 3.12, Django 5, Django REST Framework
-- PostgreSQL (SQLite fallback for local quick start)
-- Redis + Celery for asynchronous dispatch and offer expiry
-- JWT authentication (SimpleJWT)
-- Server-Sent Events (SSE) for order tracking
-- drf-spectacular OpenAPI docs at `/docs/`
-
-## Quick start (local)
-```bash
+## Local setup (Windows, no Redis needed)
+```powershell
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-copy .env.example .env   # Windows; use cp on macOS/Linux
-python manage.py makemigrations api
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+copy .env.example .env
 python manage.py migrate
-python manage.py createsuperuser
+python manage.py seed_demo
 python manage.py runserver
 ```
-Open `http://127.0.0.1:8000/docs/`.
+`CELERY_EAGER=true` runs tasks inside the request for local development only. Offer expiry and
+cross-process tracking need `CELERY_EAGER=false` with Redis.
 
-For async dispatch, start Redis and run in separate terminals:
+## Production
+`sh start.sh` (the Dockerfile default) migrates, creates demo users, starts Celery worker + beat and gunicorn.
+Set `DJANGO_SECRET_KEY`, `DEBUG=false`, `ALLOWED_HOSTS`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`,
+`CELERY_EAGER=false`, `EVAL_ENABLED=true`, `PAYMENT_WEBHOOK_SECRET`, and optionally `ADMIN_PASSWORD`.
+
+## Test logins
+| Username | Password | Role |
+|---|---|---|
+| demo_customer | DemoPass123 | customer |
+| demo_restaurant | DemoPass123 | restaurant |
+| demo_rider | DemoPass123 | rider |
+
+Get a token from `POST /api/auth/token`.
+
+## Live tracking
+`GET /api/orders/{id}/track` with `Authorization: Bearer <token>` returns an SSE stream:
+a `snapshot` event, then `update` events (status, offer, assignment, rider location, ETA).
 ```bash
-celery -A config worker -l info
-celery -A config beat -l info
+curl -N -H "Authorization: Bearer $TOKEN" $URL/api/orders/$ID/track
 ```
-Docker Compose starts PostgreSQL and Redis:
+It is a plain Django view, so it is not listed in `/docs/`.
+
+## Tests and load simulator
 ```bash
-docker compose up -d db redis
+python manage.py test                        # race tests run only on PostgreSQL
+python scripts/simulate.py http://127.0.0.1:8000   # ORDERS and RIDERS env vars
 ```
 
-## Environment
-See `.env.example`. Set `EVAL_ENABLED=true` for evaluator actor creation.
-Set `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test` in the deployment environment.
+## Feature status
+| Item | Status |
+|---|---|
+| M1 auth, roles, validation, errors | Done |
+| M2 state machine, idempotency | Done |
+| M3 locations, 60 s offline | Done (indexed PostgreSQL latest-row table, not Redis GEO) |
+| M4 dispatch, 30 s offers, row locks | Done (expiry checked every 5 s) |
+| M5 SSE tracking and ETA | Done (straight-line ETA at 20 km/h) |
+| M6 signed, idempotent payment webhook | Done |
+| M7 support agent | Done (rule-based tool routing, no LLM) |
+| G1 race tests, G2 simulator | Done |
+| Bonus: batching, surge, rate limiting | Not implemented |
 
-## API overview
-- `POST /api/orders` — customer creates an idempotent order (requires `Idempotency-Key`)
-- `POST /api/orders/{id}/status` — restaurant/admin state transition
-- `POST /api/riders/{id}/location` — rider GPS ping
-- `GET /api/riders/{id}/offers` — rider's pending offers
-- `POST /api/riders/{id}/offers/{offer_id}/accept` — accept offer
-- `GET /api/orders/{id}` — order details
-- `GET /api/orders/{id}/track` — SSE stream
-- `POST /api/payments/webhook` — signed payment event
-- `POST /api/support/ask` — tool-grounded order support
-- `POST /api/eval/actors` — evaluator-only actor creation
-- `/docs/` — OpenAPI UI
+## Known limits
+- An order waits if every nearby rider has already let its offer expire.
+- One web process with 32 threads limits the number of open SSE streams.
 
-## Test accounts
-Create users through Django admin or `/api/auth/register`. Registration accepts
-`role` in `customer`, `restaurant`, `rider`; never trust a client-supplied role
-for privileged operations in a real production deployment. The eval endpoint
-creates test actors only when `EVAL_ENABLED=true`.
-
-## Design notes
-- Dispatch is enqueued after an order transitions to READY; it is not run in the HTTP request.
-- Dispatch locks the order row and candidate rider rows in a database transaction.
-- Rider capacity is enforced with an active-order count under row locks.
-- Offers expire after 30 seconds; a later worker attempts the next eligible rider.
-- Rider pings update the latest location row; riders silent for 60 seconds are excluded.
-- Payment webhook signatures use HMAC-SHA256 over `timestamp.raw_body`, with a 5-minute
-  tolerance and event-ID deduplication.
-- Support answers call server-side order lookup tools and derive responses only from DB data.
-
-## Limitations / production hardening
-This is a competition-ready baseline, not a claim of production certification. Before
-submission, run the tests, deploy with managed PostgreSQL/Redis, verify SSE through the
-chosen host/proxy, configure HTTPS, and add load tests. The in-memory event broadcaster
-is process-local; use Redis Pub/Sub for multi-worker production SSE fan-out. ETA is a
-straight-line estimate and should be replaced with a routing provider for real roads.
+## AI usage log
+- Started from a backend starter project.
+- Claude: debugged the Windows WMI startup hang; fixed order access, offer acceptance and retry bugs;
+  added live location and ETA, Redis Pub/Sub, support tools, demo users, start script, simulator, tests and docs.

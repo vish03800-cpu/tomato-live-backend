@@ -16,6 +16,8 @@ class OrderItemInput(serializers.Serializer):
 
 class OrderCreateSerializer(serializers.Serializer):
     restaurant_id = serializers.IntegerField()
+    drop_lat = serializers.FloatField(required=False, min_value=-90, max_value=90)
+    drop_lng = serializers.FloatField(required=False, min_value=-180, max_value=180)
     items = OrderItemInput(many=True, allow_empty=False)
     def validate_items(self, value):
         if len(value) > 30: raise serializers.ValidationError("Maximum 30 line items.")
@@ -32,5 +34,5 @@ class EvalSerializer(serializers.Serializer):
     riders = serializers.IntegerField(min_value=0,max_value=500)
     restaurants = serializers.IntegerField(min_value=0,max_value=100)
     customers = serializers.IntegerField(min_value=0,max_value=500)
-    near = serializers.DictField()
+    near = LocationSerializer()
     rider_capacity = serializers.IntegerField(min_value=1,max_value=50,default=2)
