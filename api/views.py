@@ -17,7 +17,7 @@ from .serializers import RegisterSerializer, OrderCreateSerializer, StatusSerial
 from .permissions import IsCustomer, IsRestaurant, IsRider
 from .services import transition_order, accept_offer, tracking_info, ACTIVE
 from . import support
-from .tasks import dispatch_order_task
+from .tasks import dispatch_order_task, wake
 from .events import Subscription, publish
 
 def can_view(user,o):
@@ -76,7 +76,9 @@ def update_status(request, order_id):
         with transaction.atomic():
             order=CustomerOrder.objects.select_for_update().get(id=order_id)
             transition_order(order,s.validated_data["status"])
-        if order.status=="READY": dispatch_order_task.delay(str(order.id))
+        if order.status=="READY":
+            wake()
+            dispatch_order_task.delay(str(order.id))
         return Response(order_json(order))
     except CustomerOrder.DoesNotExist: return Response({"error":{"message":"Order not found"}},status=404)
     except ValueError as e: return Response({"error":{"message":str(e)}},status=409)
